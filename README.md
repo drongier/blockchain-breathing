@@ -2,125 +2,176 @@
 
 Generative art driven by the live heartbeat of the Ethereum blockchain. One unique
 shape per epoch, seeded by the network, drawn stroke by stroke as blocks are
-validated. 100% static site, zero dependencies, zero API keys.
+validated. 100% static site, zero dependencies, zero API keys, and every input read
+straight from the chain.
 
 ## Concept
 
 The artwork is clocked to Ethereum's Proof of Stake schedule:
 
-- **Slot (12 s)**: every new block advances the drawing by a few evolution steps.
-- **Epoch (32 slots = 384 s)**: one complete artwork, then the canvas resets.
+- **Slot (12 s)**: every new block evolves the shape and leaves one stroke, which
+  draws itself like a pen over the next ten seconds.
+- **Epoch (32 slots = 6 min 24 s)**: one complete artwork. It is held on screen for
+  a moment, archived, then dissolves into the next one.
 
-Two on-chain signals drive the aesthetics: the **ETH price** picks the palette, and
-the **transaction count** of the latest block drives the visual agitation.
+Each block steers the drawing:
+
+| Signal | Effect |
+| --- | --- |
+| epoch number | the artwork's identity: archetype, base shape, deformations, trajectory |
+| ETH price | color, from cool blue (the epoch's low) to warm amber (its high) |
+| transaction count | agitation: deformation strength, stroke weight, sparks |
+| block fullness (gas used / limit) | breath: above EIP-1559's 50% target the shape inhales, below it exhales |
+| missed slot | held breath: a faint dotted stroke where no validator produced a block |
+| block hash | a tiny variation unique to each stroke |
+
+## One artwork per epoch, the same for everyone
+
+The engine is deterministic and **indexed by slot**, not by arrival time: the stroke
+of slot *k* depends only on the data of slots 0 to *k*. When the page opens, the
+current epoch is rebuilt from its first slot (one batched RPC call), so the drawing is
+complete and identical for every visitor, whenever they arrive. The live canvas, the
+gallery and the PNG export all draw from the same records and agree exactly.
 
 ## Architecture
 
-Three layers, all running in the browser:
-
 ```
-┌ data ──────────────┐   ┌ engine ─────────────────┐   ┌ render ──────────────┐
-│ Ethereum RPC       │ → │ makeEpochGen (seed)     │ → │ canvas 2D            │
-│ CoinGecko price    │   │ baseShape + deformations│   │ progressive strokes   │
-└────────────────────┘   │ evolveSlot per block    │   │ particles + overlay   │
-                         └─────────────────────────┘   └──────────────────────┘
+┌ chain.js ──────────────┐   ┌ engine.js ───────────────┐   ┌ render.js ────────────┐
+│ beacon clock           │ → │ epochIdentity(epoch)     │ → │ smooth strokes        │
+│ batched JSON-RPC       │   │ EpochArt.push(slot)      │   │ halo + core, screen   │
+│ blocks + on-chain price│   │ deformations, breath     │   │ Tracer: pen + bake    │
+└────────────────────────┘   └──────────────────────────┘   └───────────────────────┘
+          live.js: sync, polling, epoch lifecycle, HUD · gallery.js: replay, export
+                         archive.js: localStorage records, migration
 ```
 
-The engine (`core.js`) is deterministic and shared between the live canvas
-(`app.js`) and the gallery (`gallery.js`): the same input data always produces the
-same artwork, which is what makes the gallery's replay possible.
+Plain ES modules, no build step. `engine.js` and `chain.js` touch no DOM, so they run
+unchanged in Node for the tests.
 
 ## Data sources
 
-- **Ethereum block**: `eth_getBlockByNumber(["latest", false])` against a public RPC
-  (`ethereum.publicnode.com`, fallback `eth.llamarpc.com`). The `false` flag returns
-  only transaction hashes: a tiny payload (~20 KB) instead of megabytes of full
-  transaction data. The count is identical.
-- **ETH price**: CoinGecko's free endpoint (`simple/price`). One request per poll,
-  well under the rate limit.
+Everything comes from a public Ethereum JSON-RPC node, with fallbacks
+(`ethereum-rpc.publicnode.com`, `1rpc.io/eth`, `eth.drpc.org`, all CORS-enabled):
 
-Both endpoints allow cross-origin requests (`Access-Control-Allow-Origin: *`), so
-no backend proxy is needed.
+- **Blocks**: `eth_getBlockByNumber(n, false)`. The `false` flag returns transaction
+  hashes only, about 25 KB a block, and the count is the same.
+- **ETH price, at each block**: `slot0()` of the Uniswap v3 USDC/WETH 0.05% pool,
+  called at that block number. `sqrtPriceX96` gives
+  `USD per ETH = 2^192 / sqrtPriceX96² × 10^12`, decoded with `BigInt`. If the call
+  fails, Chainlink's ETH/USD feed (`latestRoundData()`) takes over.
+
+Calls are batched (one round trip for a block and its price, or for a whole epoch on
+load), time out after a few seconds, and move to the next endpoint on failure.
 
 ## Timing and synchronization
 
-The chain position is derived directly from the block timestamp:
+Positions come from the beacon chain genesis (2020-12-01 12:00:23 UTC), so epoch
+numbers match [beaconcha.in](https://beaconcha.in):
 
 ```javascript
-const slotIndex = Math.floor(timestamp / 12) % 32;
-const epochId   = Math.floor(timestamp / 384);
+const slot  = (timestamp - 1606824023) / 12;   // exact for every block
+const epoch = Math.floor(slot / 32);
+const index = slot % 32;                       // position in the epoch
 ```
 
-The site polls every 8 seconds (a new block lands every 12). Each new block pushes
-one stroke onto the canvas, then the stroke **draws itself progressively** over
-`TRACE_MS` (11 s), like a pen following the outline.
+Polling follows the clock: a cheap `eth_blockNumber` shortly after each slot starts,
+then a retry every two seconds until the block lands. Every block between the last
+one seen and the head is fetched, so none is ever skipped; two consecutive blocks more
+than one slot apart reveal the missed slots between them. Hidden tabs and sleeping
+laptops catch up on return (beyond 64 missing blocks, the epoch is rebuilt).
 
 ## Generation engine
 
-`makeEpochGen(epochId, w, h)` is seeded with the epoch id (via a mulberry32 PRNG),
-so every epoch has a stable identity that both the live canvas and the gallery
-reproduce. It picks:
+`epochIdentity(epoch)` seeds a mulberry32 PRNG with a hash of the epoch number and
+picks:
 
-- **1 of 10 archetypes** (`orbite`, `respiration`, `etoile filante`, `vortex`,
-  `noeud`, `cristal`, `tapis`, `galaxie`, `fleur`, `tempete`), each with its own
-  shapes, deformations and energy.
-- **A base shape**: circle, star, spiral, lemniscate or regular polygon.
-- **2 to 3 deformations** among: `breathe` (radial pulsation), `twist` (torsion),
-  `ripple` (traveling wave), `melt` (contraction), `drift` (translation) and
-  `flow` (2D noise field).
+- **1 of 10 archetypes**: `orbite`, `respiration`, `étoile filante`, `vortex`,
+  `nœud`, `cristal`, `tapis`, `galaxie`, `fleur`, `tempête`.
+- **A base shape**: circle, star (3 to 8 branches), spiral, lemniscate, polygon,
+  flower, Lissajous knot or two-armed galaxy.
+- **Its deformations**: `breathe` (a bulge travelling around the shape), `twist`
+  (differential rotation, the core turning faster than the rim), `ripple` (a radial
+  wave along the line), `melt` (contraction) and `flow` (curl noise: swirls without
+  clumps).
+- **A trajectory** for the shape's anchor: still, orbit, Lissajous wander, or a
+  shooting star's line across the frame.
 
-`evolveSlot` applies `stepsPerSlot` (2 to 4) gentle deformation steps per block and
-returns the evolved point set. After each slot the shape is **normalized**
-(`normalizePoints`): recentered and shrunk only if it overflows, so it always stays
-inside the viewport on any screen size.
+`EpochArt.push(record)` evolves the shape 2 to 4 steps per slot, scaled by the
+block's activity, then applies its breath and moves it along the trajectory. All of
+it happens in a logical frame, the square `[-1, 1]²`; the drawing is shrunk toward the
+center only if it would leave the frame.
 
-## Data to art mapping
-
-| Signal | Mapping |
-| --- | --- |
-| ETH price | hue, from cool blue (low) to warm amber (high) |
-| tx count | agitation `agi = min(1, tx / 250)`: segments, deformation amplitude, stroke width |
-| slot index | composition: the shape grows and evolves across the epoch |
-
-The price-to-hue mapping is **progressive**: each slot's hue is computed against the
-min/max price seen so far (no padding), so even the small real price moves during an
-epoch span the full blue-to-amber range. This is shared by the live canvas and the
-gallery, keeping their palettes identical.
+The price mapping is **progressive**: each stroke's tone is computed against the
+lowest and highest prices seen so far in the epoch, so even small real moves span the
+whole palette. Moves under 0.05% of the price are treated as jitter. The palette is
+interpolated in OKLCH, from blue through violet and rose to amber.
 
 ## Rendering
 
-- Full-screen `<canvas>` with explicit CSS sizing and `devicePixelRatio` handling
-  (`canvas.width = W * dpr` + `canvas.style.width = W + "px"`), so the artwork stays
-  centered and crisp on retina displays.
-- Each layer is a point path drawn with round caps and joins. With the progressive
-  trace option, `drawLayers` draws only the fraction of points corresponding to the
-  elapsed time, producing the live pen-drawing effect.
-- When a block exceeds ~100 transactions, a burst of particles is emitted around the
-  shape and decays over time.
+- Each stroke is a quadratic curve through the midpoints of its points: smooth where
+  the shape is smooth, crisp at corners. A soft halo sits under a sharp core.
+- Strokes are blended with `screen`: crossings glow like a long exposure, but dense
+  bundles keep their color instead of burning to white.
+- The `Tracer` draws the stroke in progress each frame, with a glowing pen nib that
+  flares when its block arrives. Finished strokes are baked once into an offscreen
+  canvas.
+- Busy blocks throw sparks from the pen (disabled with `prefers-reduced-motion`).
+- Resizing never distorts the artwork: it lives in frame units and is simply redrawn.
+
+## Interface
+
+- Live stats: epoch (linked to beaconcha.in), archetype, block (linked to Etherscan),
+  ETH price and its change over the epoch, transactions, breath.
+- A timeline of the 32 slots: color is the price, height the activity, hollow marks
+  are missed slots.
+- The interface fades out after a few seconds without movement, for ambient display.
+  Keyboard: `F` fullscreen (keeps the screen awake), `H` hide the interface, `S` save
+  a PNG, `G` gallery, `?` about.
 
 ## Gallery
 
-When an epoch ends, its raw slot data (`{ts, price, tx, epochId}` per slot) is
-archived to `localStorage` (last 50 epochs). The gallery replays this data through
-the same deterministic engine, so no images are stored. Clicking a thumbnail opens a
-fullscreen lightbox that re-renders the artwork at a higher resolution with the same
-logical geometry.
+When an epoch ends, its raw records (`{slot, block, tx, gas, price, seed}`, or
+`{slot, missed: true}`) are archived to `localStorage` (last 120 epochs, about
+0.5 MB). The gallery redraws them through the same engine, so no images are stored.
+Thumbnails render lazily as they scroll into view. Clicking one opens it large, with
+its figures, a link to beaconcha.in, a **replay** of the drawing stroke by stroke, and
+a PNG download. Archives from the first version of the site are migrated and kept.
+
+## Development
+
+ES modules do not load from `file://`, so serve the folder:
+
+```sh
+npm start          # python3 -m http.server 8000, then open http://localhost:8000
+npm test           # node --test: chain math, price decoding, RPC fallbacks, engine, archive
+```
+
+No dependency to install. The tests use a real mainnet epoch as a fixture
+(`tests/fixtures/epoch.json`).
 
 ## File structure
 
 ```
-index.html        → live fullscreen canvas + stats overlay
-gallery.html      → archived epochs, replayed locally
-assets/core.js    → deterministic generation engine (shared)
-assets/app.js     → live canvas: polling, evolution, progressive tracing
-assets/gallery.js → gallery rendering + lightbox
-assets/style.css  → styles
+index.html          → live canvas, HUD, about panel
+gallery.html        → archived epochs, lightbox
+assets/style.css    → styles
+assets/favicon.svg  → icon
+assets/og.jpg       → link preview (epoch 497349, drawn from its real data)
+assets/js/chain.js  → beacon clock, RPC client, blocks and on-chain price
+assets/js/engine.js → deterministic generation engine and palette
+assets/js/render.js → strokes, pen, tracer, PNG export
+assets/js/archive.js→ localStorage archive and migration
+assets/js/format.js → French formatting helpers
+assets/js/live.js   → live page controller
+assets/js/gallery.js→ gallery controller
+tests/              → node:test suites and fixture
 ```
 
 ## Deployment
 
-Static site. The GitHub Actions workflow (`.github/workflows/pages.yml`) deploys
-`main` to GitHub Pages automatically on every push.
+Static site. The GitHub Actions workflow (`.github/workflows/pages.yml`) runs the
+tests, then deploys the public files (`index.html`, `gallery.html`, `assets/`) of
+`main` to GitHub Pages.
 
 ## Credits
 
