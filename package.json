@@ -1,0 +1,14 @@
+{
+  "name": "blockchain-breathing",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Generative art driven by the live heartbeat of the Ethereum blockchain.",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
