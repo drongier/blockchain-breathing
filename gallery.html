@@ -2,27 +2,57 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Galerie | Blockchain Breathing</title>
+<meta name="description" content="Les epochs d'Ethereum déjà dessinées, rejouées depuis leurs données brutes.">
+<meta name="theme-color" content="#07070a">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/style.css">
+<script type="module" src="assets/js/gallery.js"></script>
 </head>
 <body class="gallery-page">
 <header class="gallery-header">
-  <a class="btn" href="index.html">← Retour à la toile</a>
-  <h1>Galerie des epochs</h1>
-  <p class="muted" id="galleryCount"></p>
+  <a class="btn" href="./">← Toile en direct</a>
+  <div>
+    <h1>Galerie des epochs</h1>
+    <p class="muted" id="galleryCount"></p>
+  </div>
 </header>
 
 <main class="gallery-grid" id="gallery"></main>
+
 <footer class="gallery-footer">
-  <p class="muted">Chaque toile est rejouée à partir des données de la blockchain stockées dans ce navigateur. Éphémère par nature, locale par design.</p>
+  <p class="muted">Chaque toile est redessinée à partir des données de la blockchain gardées dans ce navigateur. Éphémère par nature, locale par design.</p>
 </footer>
 
-<div class="lightbox" id="lightbox">
-  <canvas id="lightboxCanvas"></canvas>
-</div>
+<dialog class="sheet lightbox" id="lightbox" aria-labelledby="lbTitle">
+  <div class="lightbox-body">
+    <div class="lightbox-stage"><canvas id="lightboxCanvas"></canvas></div>
+    <aside class="lightbox-info">
+      <div class="lightbox-head">
+        <h2 id="lbTitle"></h2>
+        <button class="btn icon" type="button" id="lbClose" aria-label="Fermer">✕</button>
+      </div>
+      <p class="lightbox-name" id="lbName"></p>
+      <dl class="lightbox-stats" id="lbStats"></dl>
+      <a class="text-link" id="lbLink" target="_blank" rel="noopener">voir l'epoch sur beaconcha.in ↗</a>
+      <div class="lightbox-actions">
+        <button class="btn" type="button" id="lbReplay" title="Rejouer le tracé (R)">Rejouer le tracé</button>
+        <button class="btn" type="button" id="lbDownload">Télécharger en PNG</button>
+      </div>
+      <div class="lightbox-nav">
+        <button class="btn icon" type="button" id="lbPrev" aria-label="Epoch précédente" title="Epoch précédente (←)">←</button>
+        <button class="btn icon" type="button" id="lbNext" aria-label="Epoch suivante" title="Epoch suivante (→)">→</button>
+      </div>
+    </aside>
+  </div>
+</dialog>
 
-<script src="assets/core.js"></script>
-<script src="assets/gallery.js"></script>
+<noscript><p class="notice">La galerie a besoin de JavaScript pour redessiner les epochs.</p></noscript>
+<script>
+  if (location.protocol === "file:") {
+    document.getElementById("galleryCount").textContent = "Lancez un serveur local (python3 -m http.server) : les modules JavaScript ne se chargent pas depuis file://.";
+  }
+</script>
 </body>
 </html>

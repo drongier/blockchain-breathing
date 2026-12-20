@@ -2,41 +2,108 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Blockchain Breathing</title>
+<meta name="description" content="Art génératif piloté en direct par Ethereum : une forme unique par epoch, un trait par bloc, la couleur du prix de l'ETH lu on-chain.">
+<meta name="theme-color" content="#07070a">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://drongier.github.io/blockchain-breathing/">
+<meta property="og:image" content="https://drongier.github.io/blockchain-breathing/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Une œuvre de Blockchain Breathing : des dizaines de traits lumineux bleus, roses et ambrés autour d'une forme qui respire.">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:title" content="Blockchain Breathing">
+<meta property="og:description" content="Une forme unique par epoch, un trait par bloc : l'art généré par le pouls d'Ethereum.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/style.css">
+<script type="module" src="assets/js/live.js"></script>
 </head>
-<body>
-<canvas id="art"></canvas>
+<body class="live-page">
+<canvas id="art" role="img" aria-label="Œuvre générative tracée en direct à partir des blocs d'Ethereum."></canvas>
 
-<div class="overlay top-left">
-  <h1 class="title">Blockchain Breathing</h1>
-  <p class="subtitle">l'art généré par le pouls d'Ethereum</p>
+<header class="hud hud-top">
+  <div class="brand">
+    <h1 class="title">Blockchain Breathing</h1>
+    <p class="subtitle">l'art généré par le pouls d'Ethereum</p>
+  </div>
+  <nav class="actions" aria-label="Actions">
+    <button class="btn" type="button" id="aboutBtn">À propos</button>
+    <a class="btn" href="gallery.html">Galerie</a>
+    <button class="btn icon" type="button" id="snapBtn" title="Enregistrer l'image (S)" aria-label="Enregistrer l'image">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
+    </button>
+    <button class="btn icon" type="button" id="fsBtn" title="Plein écran (F)" aria-label="Plein écran">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+  </nav>
+</header>
+
+<footer class="hud hud-bottom">
+  <dl class="stats">
+    <div><dt>epoch</dt><dd><a id="epochId" target="_blank" rel="noopener" title="Voir l'epoch sur beaconcha.in">·</a></dd></div>
+    <div><dt>archétype</dt><dd id="motor">·</dd></div>
+    <div><dt>bloc</dt><dd><a id="blockNumber" target="_blank" rel="noopener" title="Voir le bloc sur Etherscan">·</a></dd></div>
+    <div><dt>eth</dt><dd><span id="price">·</span> <span id="priceChange" class="change"></span></dd></div>
+    <div><dt>tx / bloc</dt><dd id="txCount">·</dd></div>
+    <div><dt>souffle</dt><dd id="breath">·</dd></div>
+  </dl>
+
+  <div class="epoch-clock">
+    <div class="timeline" id="timeline" aria-hidden="true"></div>
+    <p class="timeline-legend"><span class="label">slot</span> <span id="slotIndex">· / 32</span></p>
+  </div>
+
+  <div class="clock">
+    <p><span class="label">prochain slot</span> <span id="countdown">·</span></p>
+    <p class="status" id="status" data-state="boot" role="status"><i class="dot" aria-hidden="true"></i><span id="statusText">connexion au réseau…</span></p>
+  </div>
+</footer>
+
+<div class="freeze" id="freeze" role="status" aria-live="polite">
+  <p class="freeze-kicker">epoch achevée</p>
+  <p class="freeze-title" id="freezeTitle"></p>
+  <p class="freeze-sub" id="freezeSub"></p>
 </div>
 
-<div class="overlay top-right">
-  <a class="btn" href="gallery.html">Galerie</a>
-</div>
+<dialog class="sheet about" id="about" aria-labelledby="aboutTitle">
+  <div class="sheet-body">
+    <form method="dialog" class="sheet-close"><button class="btn icon" aria-label="Fermer">✕</button></form>
+    <h2 id="aboutTitle">Respirer avec Ethereum</h2>
+    <p>Ethereum avance par <strong>slots</strong> de 12 secondes, groupés en <strong>epochs</strong> de 32 slots (6 min 24 s). Chaque epoch fait naître une forme unique ; chaque bloc validé la fait évoluer et y laisse un trait, qui se dessine sous vos yeux.</p>
 
-<div class="overlay bottom-left" id="stats">
-  <div class="stat"><span class="label">epoch</span><span id="epochId">·</span></div>
-  <div class="stat"><span class="label">moteur</span><span id="motor">·</span></div>
-  <div class="stat"><span class="label">slot</span><span id="slotIndex">· / 32</span></div>
-  <div class="stat"><span class="label">eth</span><span id="price">·</span></div>
-  <div class="stat"><span class="label">tx / bloc</span><span id="txCount">·</span></div>
-</div>
+    <h3>Ce qui guide le trait</h3>
+    <dl class="mapping">
+      <div><dt>numéro d'epoch</dt><dd>l'identité de l'œuvre : archétype, forme, déformations, trajectoire</dd></div>
+      <div><dt>prix de l'ETH</dt><dd>la couleur, du bleu (plus bas de l'epoch) à l'ambre (plus haut), lu dans le pool Uniswap v3 USDC/WETH au bloc près</dd></div>
+      <div><dt>transactions</dt><dd>l'agitation : intensité des déformations, épaisseur du trait, étincelles</dd></div>
+      <div><dt>remplissage du bloc</dt><dd>le souffle : au-dessus de la cible de 50 % fixée par EIP-1559, la forme inspire ; en dessous, elle expire</dd></div>
+      <div><dt>slot manqué</dt><dd>le souffle retenu : un trait pointillé, quand aucun validateur n'a produit de bloc</dd></div>
+      <div><dt>hash du bloc</dt><dd>une variation infime, propre à chaque trait</dd></div>
+    </dl>
 
-<div class="overlay bottom-right">
-  <div class="stat"><span class="label">prochain slot</span><span id="countdown">·</span></div>
-  <div class="status" id="status">connexion au réseau…</div>
-</div>
+    <h3>Une œuvre par epoch, la même pour tous</h3>
+    <p>Le dessin est déterministe : les mêmes données redonnent toujours le même trait. Arrivez quand vous voulez, l'epoch en cours est reconstituée depuis son premier slot, identique pour tous les visiteurs. Les epochs achevées rejoignent la <a href="gallery.html">galerie</a> de ce navigateur.</p>
 
-<div class="freeze" id="freeze">
-  <p class="freeze-title">epoch achevée</p>
-  <p class="freeze-sub">une photographie du réseau à cet instant</p>
-</div>
+    <h3>Raccourcis</h3>
+    <ul class="keys">
+      <li><kbd>F</kbd> plein écran</li>
+      <li><kbd>H</kbd> masquer l'interface</li>
+      <li><kbd>S</kbd> enregistrer l'image</li>
+      <li><kbd>G</kbd> galerie</li>
+      <li><kbd>?</kbd> cette aide</li>
+    </ul>
 
-<script src="assets/core.js"></script>
-<script src="assets/app.js"></script>
+    <p class="credits">Données lues directement sur un nœud Ethereum public, sans clé ni serveur. Inspiré de <a href="https://github.com/doersino/uji" target="_blank" rel="noopener">UJI</a> de Noah Doersing. <a href="https://github.com/drongier/blockchain-breathing" target="_blank" rel="noopener">Code source</a>.</p>
+  </div>
+</dialog>
+
+<noscript><p class="notice">Blockchain Breathing a besoin de JavaScript pour lire la blockchain et dessiner.</p></noscript>
+<script>
+  // ES modules don't load from file://: point to the fix instead of a blank page
+  if (location.protocol === "file:") {
+    document.getElementById("statusText").textContent = "lancez un serveur local (python3 -m http.server)";
+  }
+</script>
 </body>
 </html>
